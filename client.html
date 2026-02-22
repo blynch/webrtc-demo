@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>WebRTC Demo Client</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: #0f1117;
+      color: #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 2rem 1rem;
+    }
+
+    h1 { font-size: 1.6rem; margin-bottom: 0.3rem; }
+    p.subtitle { color: #718096; font-size: 0.9rem; margin-bottom: 2rem; }
+
+    .card {
+      background: #1a1d27;
+      border: 1px solid #2d3248;
+      border-radius: 12px;
+      padding: 1.5rem;
+      width: 100%;
+      max-width: 640px;
+      margin-bottom: 1.2rem;
+    }
+
+    .card h2 { font-size: 0.85rem; text-transform: uppercase;
+               letter-spacing: 0.08em; color: #718096; margin-bottom: 1rem; }
+
+    /* Status indicator */
+    #status-row { display: flex; align-items: center; gap: 0.6rem; }
+    #dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: #718096; flex-shrink: 0;
+      transition: background 0.3s;
+    }
+    #dot.connecting { background: #ecc94b; animation: pulse 1s infinite; }
+    #dot.connected   { background: #48bb78; }
+    #dot.error       { background: #fc8181; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+    #status-text { font-size: 0.95rem; }
+
+    /* Log */
+    #log {
+      background: #0f1117;
+      border: 1px solid #2d3248;
+      border-radius: 8px;
+      height: 220px;
+      overflow-y: auto;
+      padding: 0.75rem 1rem;
+      font-family: "Fira Code", "Courier New", monospace;
+      font-size: 0.82rem;
+      line-height: 1.6;
+    }
+    #log .entry       { color: #a0aec0; }
+    #log .entry.sent  { color: #76e4f7; }
+    #log .entry.recv  { color: #9ae6b4; }
+    #log .entry.info  { color: #718096; font-style: italic; }
+    #log .entry.error { color: #fc8181; }
+
+    /* Input row */
+    #input-row { display: flex; gap: 0.6rem; }
+    #msg-input {
+      flex: 1;
+      padding: 0.55rem 0.9rem;
+      border-radius: 8px;
+      border: 1px solid #2d3248;
+      background: #0f1117;
+      color: #e2e8f0;
+      font-size: 0.95rem;
+      outline: none;
+    }
+    #msg-input:focus { border-color: #4a5568; }
+    button {
+      padding: 0.55rem 1.2rem;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      font-size: 0.9rem;
+      transition: opacity 0.2s;
+    }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    #connect-btn { background: #4299e1; color: #fff; }
+    #send-btn    { background: #48bb78; color: #fff; }
+
+    /* RTC Transaction Log */
+    #rtc-log {
+      background: #0f1117;
+      border: 1px solid #2d3248;
+      border-radius: 8px;
+      height: 280px;
+      overflow-y: auto;
+      padding: 0.75rem 1rem;
+      font-family: "Fira Code", "Courier New", monospace;
+      font-size: 0.8rem;
+      line-height: 1.65;
+    }
+    .rtc-entry {
+      display: flex;
+      align-items: baseline;
+      gap: 0.5rem;
+      color: #a0aec0;
+    }
+    .rtc-entry .ts {
+      flex-shrink: 0;
+      color: #4a5568;
+      font-size: 0.74rem;
+      min-width: 7.5ch;
+    }
+    .rtc-entry .rtc-tag {
+      flex-shrink: 0;
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      padding: 0 5px;
+      border-radius: 4px;
+      text-transform: uppercase;
+      min-width: 3.8rem;
+      text-align: center;
+    }
+    .rtc-entry .rtc-desc { flex: 1; }
+
+    /* Tag colour variants */
+    .rtc-tag.sdp  { background: #1a365d; color: #90cdf4; }
+    .rtc-tag.sig  { background: #2d1b69; color: #b794f4; }
+    .rtc-tag.ice  { background: #1a3a4a; color: #76e4f7; }
+    .rtc-tag.conn { background: #1c3a2a; color: #68d391; }
+    .rtc-tag.dc   { background: #3d2200; color: #f6ad55; }
+    .rtc-tag.err  { background: #3d0000; color: #fc8181; }
+
+    /* Explainer */
+    .explainer {
+      font-size: 0.82rem;
+      color: #718096;
+      line-height: 1.7;
+    }
+    .explainer li { margin-left: 1.2rem; margin-bottom: 0.3rem; }
+    .explainer code {
+      background: #2d3248; border-radius: 4px;
+      padding: 0 4px; color: #76e4f7; font-size: 0.8rem;
+    }
+  </style>
+</head>
+<body>
+
+<h1>WebRTC Demo</h1>
+<p class="subtitle">Browser ↔ Python server via a DataChannel</p>
+
+<!-- Status card -->
+<div class="card">
+  <h2>Connection</h2>
+  <div id="status-row">
+    <div id="dot"></div>
+    <span id="status-text">Not connected</span>
+  </div>
+</div>
+
+<!-- RTC Transaction Log card -->
+<div class="card">
+  <h2>RTC Transactions</h2>
+  <div id="rtc-log"></div>
+</div>
+
+<!-- Chat Log card -->
+<div class="card">
+  <h2>Message Log</h2>
+  <div id="log"></div>
+</div>
+
+<!-- Controls card -->
+<div class="card">
+  <h2>Controls</h2>
+  <div id="input-row">
+    <button id="connect-btn" onclick="connect()">Connect</button>
+    <input id="msg-input" type="text" placeholder="Type a message…"
+           disabled onkeydown="if(event.key==='Enter') sendMessage()" />
+    <button id="send-btn" onclick="sendMessage()" disabled>Send</button>
+  </div>
+</div>
+
+<!-- How it works card -->
+<div class="card">
+  <h2>How it works</h2>
+  <ul class="explainer">
+    <li><b>Step 1</b> – Click <em>Connect</em>. The browser creates an
+        <code>RTCPeerConnection</code> and a <code>DataChannel</code>, then
+        generates an SDP <em>offer</em> describing its capabilities.</li>
+    <li><b>Step 2</b> – The offer is sent to the Python server via a
+        plain HTTP <code>POST /offer</code>. This is the <em>signaling</em>
+        step; no WebSocket needed for this demo.</li>
+    <li><b>Step 3</b> – The server creates its own
+        <code>RTCPeerConnection</code>, accepts the offer, and replies
+        with an SDP <em>answer</em>.</li>
+    <li><b>Step 4</b> – Both sides use the ICE candidates embedded in the
+        SDP to find a direct network path (via STUN if behind NAT).</li>
+    <li><b>Step 5</b> – The DataChannel opens and you can exchange
+        messages. The server echoes every message back with a timestamp.</li>
+  </ul>
+</div>
+
+<script>
+  // -------------------------------------------------------------------------
+  // DOM references
+  // -------------------------------------------------------------------------
+
+  const logEl    = document.getElementById("log");       // chat log
+  const rtcLogEl = document.getElementById("rtc-log");   // RTC transaction log
+  const dotEl    = document.getElementById("dot");
+  const statusEl = document.getElementById("status-text");
+  const msgInput = document.getElementById("msg-input");
+  const sendBtn  = document.getElementById("send-btn");
+  const connBtn  = document.getElementById("connect-btn");
+
+  // -------------------------------------------------------------------------
+  // Chat log helper  (sent / received messages only)
+  // -------------------------------------------------------------------------
+
+  function addLog(text, cls = "entry") {
+    const div = document.createElement("div");
+    div.className = `entry ${cls}`;
+    div.textContent = text;
+    logEl.appendChild(div);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  // -------------------------------------------------------------------------
+  // RTC transaction log helper
+  // tag  : short label, e.g. "SDP", "ICE", "CONN", "SIG", "DC", "ERR"
+  // text : description
+  // cls  : CSS colour class — sdp | sig | ice | conn | dc | err
+  // -------------------------------------------------------------------------
+
+  function addRtcLog(tag, text, cls = "") {
+    const now = new Date();
+    const ts  = now.toTimeString().slice(0, 8) + "."
+              + String(now.getMilliseconds()).padStart(3, "0");
+
+    const row  = document.createElement("div");
+    row.className = "rtc-entry";
+
+    const tsSpan   = document.createElement("span");
+    tsSpan.className = "ts";
+    tsSpan.textContent = ts;
+
+    const tagSpan  = document.createElement("span");
+    tagSpan.className = `rtc-tag ${cls}`;
+    tagSpan.textContent = tag;
+
+    const descSpan = document.createElement("span");
+    descSpan.className = "rtc-desc";
+    descSpan.textContent = text;
+
+    row.appendChild(tsSpan);
+    row.appendChild(tagSpan);
+    row.appendChild(descSpan);
+    rtcLogEl.appendChild(row);
+    rtcLogEl.scrollTop = rtcLogEl.scrollHeight;
+  }
+
+  // -------------------------------------------------------------------------
+  // Status indicator helper
+  // -------------------------------------------------------------------------
+
+  function setStatus(text, cls) {
+    statusEl.textContent = text;
+    dotEl.className = cls;
+  }
+
+  // -------------------------------------------------------------------------
+  // WebRTC connection
+  // -------------------------------------------------------------------------
+
+  let dataChannel = null;
+
+  async function connect() {
+    connBtn.disabled = true;
+    setStatus("Connecting…", "connecting");
+
+    addRtcLog("CONN", "Creating RTCPeerConnection (STUN: stun.l.google.com:19302)", "conn");
+
+    // Use a public STUN server so the connection works across NAT.
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+    });
+
+    // -- Signaling state changes (have-local-offer → stable, etc.) ----------
+    pc.onsignalingstatechange = () => {
+      addRtcLog("SIG", "Signaling state → " + pc.signalingState, "sig");
+    };
+
+    // -- Overall peer connection state (connecting → connected → …) ---------
+    pc.onconnectionstatechange = () => {
+      const s = pc.connectionState;
+      const cls = s === "connected" ? "conn"
+                : s === "failed" || s === "disconnected" ? "err"
+                : "conn";
+      addRtcLog("CONN", "Connection state → " + s, cls);
+      if (s === "failed") {
+        setStatus("Connection failed", "error");
+        connBtn.disabled = false;
+      }
+    };
+
+    // -- ICE gathering state (new → gathering → complete) -------------------
+    pc.onicegatheringstatechange = () => {
+      addRtcLog("ICE", "Gathering state → " + pc.iceGatheringState, "ice");
+    };
+
+    // -- Individual ICE candidates ------------------------------------------
+    pc.onicecandidate = ({ candidate }) => {
+      if (candidate) {
+        // Show the most useful fields without dumping the full SDP line.
+        const { type, protocol, address, port } = candidate;
+        const addr = address ? `${address}:${port}` : "(no address)";
+        addRtcLog("ICE", `Candidate: ${type} ${protocol} ${addr}`, "ice");
+      } else {
+        // null candidate signals the end of gathering.
+        addRtcLog("ICE", "All candidates gathered (end-of-candidates)", "ice");
+      }
+    };
+
+    // -- ICE connection state (checking → connected → completed → …) --------
+    pc.oniceconnectionstatechange = () => {
+      const s   = pc.iceConnectionState;
+      const cls = s === "connected" || s === "completed" ? "conn"
+                : s === "failed"    || s === "disconnected" ? "err"
+                : "ice";
+      addRtcLog("ICE", "ICE connection → " + s, cls);
+      if (s === "failed") {
+        setStatus("ICE failed", "error");
+        connBtn.disabled = false;
+      }
+    };
+
+    // -- DataChannel (browser creates it, so it fires onopen/onclose here) --
+    dataChannel = pc.createDataChannel("chat", { ordered: true });
+    addRtcLog("DC", "DataChannel \"chat\" created", "dc");
+
+    dataChannel.onopen = () => {
+      addRtcLog("DC", "DataChannel \"chat\" open — ready to send messages", "dc");
+      setStatus("Connected", "connected");
+      msgInput.disabled = false;
+      sendBtn.disabled  = false;
+      msgInput.focus();
+    };
+
+    dataChannel.onmessage = (event) => {
+      // Messages go to the chat log, not the RTC log.
+      addLog("← " + event.data, "recv");
+    };
+
+    dataChannel.onerror = (err) => {
+      addRtcLog("ERR", "DataChannel error: " + (err.error?.message ?? err), "err");
+      addLog("DataChannel error: " + (err.error?.message ?? err), "error");
+    };
+
+    dataChannel.onclose = () => {
+      addRtcLog("DC", "DataChannel \"chat\" closed", "dc");
+      setStatus("Disconnected", "error");
+      msgInput.disabled = true;
+      sendBtn.disabled  = true;
+      connBtn.disabled  = false;
+    };
+
+    // -- Step 1: Create an SDP offer ----------------------------------------
+    addRtcLog("SDP", "Creating offer…", "sdp");
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    addRtcLog("SDP", "Local description set (offer)", "sdp");
+
+    // Wait for ICE gathering to finish — all candidates end up in the SDP,
+    // so only one HTTP round-trip is needed for signaling.
+    addRtcLog("ICE", "Waiting for ICE gathering to complete…", "ice");
+    await waitForIceGathering(pc);
+
+    // -- Step 2: Send the offer to the Python server ------------------------
+    addRtcLog("SDP", "Sending offer → POST /offer", "sdp");
+    let response;
+    try {
+      response = await fetch("/offer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sdp:  pc.localDescription.sdp,
+          type: pc.localDescription.type,
+        }),
+      });
+    } catch (err) {
+      addRtcLog("ERR", "Server unreachable: " + err.message, "err");
+      addLog("Failed to reach server: " + err.message, "error");
+      setStatus("Server unreachable", "error");
+      connBtn.disabled = false;
+      return;
+    }
+
+    // -- Step 3: Apply the server's SDP answer ------------------------------
+    const answer = await response.json();
+    addRtcLog("SDP", "Answer received ← server", "sdp");
+    await pc.setRemoteDescription(new RTCSessionDescription(answer));
+    addRtcLog("SDP", "Remote description set (answer)", "sdp");
+    addRtcLog("CONN", "Peer connection handshake complete — waiting for ICE", "conn");
+  }
+
+  /** Resolves once ICE gathering is "complete" (or times out after 8 s). */
+  function waitForIceGathering(pc) {
+    return new Promise((resolve) => {
+      if (pc.iceGatheringState === "complete") { resolve(); return; }
+      pc.addEventListener("icegatheringstatechange", function handler() {
+        if (pc.iceGatheringState === "complete") {
+          pc.removeEventListener("icegatheringstatechange", handler);
+          resolve();
+        }
+      });
+      setTimeout(resolve, 8000);
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Sending messages
+  // -------------------------------------------------------------------------
+
+  function sendMessage() {
+    const text = msgInput.value.trim();
+    if (!text || !dataChannel || dataChannel.readyState !== "open") return;
+    dataChannel.send(text);
+    addLog("→ " + text, "sent");
+    msgInput.value = "";
+    msgInput.focus();
+  }
+</script>
+</body>
+</html>
